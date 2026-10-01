@@ -1,7 +1,7 @@
 {
   "name": "ecom360pme",
   "private": true,
-  "version": "1.11.0+20260309",
+  "version": "1.12.0+20260110",
   "type": "module",
   "scripts": {
     "dev": "vite",
