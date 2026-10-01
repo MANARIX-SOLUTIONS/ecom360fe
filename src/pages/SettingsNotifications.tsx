@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card, Typography, Switch, Button, Table, message, Spin } from "antd";
-import { ArrowLeft, Bell, CheckCheck, Package, Wallet, CreditCard, Info } from "lucide-react";
+import { ArrowLeft, Bell, CheckCheck } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { t } from "@/i18n";
 import {
@@ -13,29 +13,8 @@ import {
 } from "@/api";
 import type { NotificationPreferenceResponse, NotificationResponse } from "@/api";
 import { useNotifications } from "@/hooks/useNotifications";
+import { getNotificationPresentation } from "@/utils/notificationPresentation";
 import styles from "./Settings.module.css";
-
-const NOTIFICATION_TYPE_ICONS: Record<string, typeof Bell> = {
-  low_stock: Package,
-  payment_received: Wallet,
-  subscription: CreditCard,
-  system: Info,
-};
-
-function notificationTypeLabel(type: string): string {
-  switch (type) {
-    case "low_stock":
-      return t.settings.notificationTypeLowStock;
-    case "payment_received":
-      return t.settings.notificationTypePaymentReceived;
-    case "subscription":
-      return t.settings.notificationTypeSubscription;
-    case "system":
-      return t.settings.notificationTypeSystem;
-    default:
-      return type;
-  }
-}
 
 export default function SettingsNotifications() {
   const navigate = useNavigate();
@@ -116,7 +95,7 @@ export default function SettingsNotifications() {
   };
 
   return (
-    <div className={`${styles.settingsPage} pageWrapper`}>
+    <div className={`${styles.settingsPage} ${styles.settingsPageWide} pageWrapper`}>
       <button type="button" className={styles.settingsBack} onClick={() => navigate("/settings")}>
         <ArrowLeft size={18} />
         {t.common.back}
@@ -146,8 +125,7 @@ export default function SettingsNotifications() {
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             {preferences.map((pref) => {
-              const Icon = NOTIFICATION_TYPE_ICONS[pref.type] ?? Bell;
-              const label = notificationTypeLabel(pref.type);
+              const { label, icon: Icon } = getNotificationPresentation(pref.type);
               return (
                 <div
                   key={pref.type}
@@ -228,7 +206,7 @@ export default function SettingsNotifications() {
             pagination={false}
             columns={[
               {
-                title: t.common.date,
+                title: "Date",
                 dataIndex: "createdAt",
                 key: "createdAt",
                 width: 140,
@@ -241,14 +219,14 @@ export default function SettingsNotifications() {
                     : "—",
               },
               {
-                title: t.settings.notificationsColType,
+                title: "Type",
                 dataIndex: "type",
                 key: "type",
                 width: 120,
-                render: (type: string) => notificationTypeLabel(type),
+                render: (type: string) => getNotificationPresentation(type).label,
               },
               {
-                title: t.settings.notificationsColTitle,
+                title: "Titre",
                 dataIndex: "title",
                 key: "title",
                 ellipsis: true,
@@ -260,11 +238,11 @@ export default function SettingsNotifications() {
                 render: (_: unknown, record: NotificationResponse) =>
                   !record.isRead ? (
                     <Button type="link" size="small" onClick={() => handleMarkRead(record.id)}>
-                      {t.settings.notificationsMarkRead}
+                      Marquer lu
                     </Button>
                   ) : (
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {t.settings.notificationsReadStatus}
+                      Lu
                     </Typography.Text>
                   ),
               },

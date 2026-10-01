@@ -39,8 +39,11 @@ import {
 import { getStockLevel, adjustStock, getStockMovements } from "@/api";
 import { useStore } from "@/hooks/useStore";
 import { useMatrixCan } from "@/hooks/useMatrixCan";
+import { useBusinessProfile } from "@/contexts/BusinessProfileContext";
+import { isSharedCatalog } from "@/api/business";
 import { ResourceNotFound } from "@/components/ResourceNotFound";
 import { sanitizeExternalImageUrl } from "@/utils/sanitizeImageUrl";
+import { confirmDelete } from "@/utils/confirmDelete";
 import type { ProductResponse } from "@/api";
 import type { StockLevelResponse, StockMovementResponse } from "@/api";
 import type { UploadFile } from "antd/es/upload/interface";
@@ -69,6 +72,8 @@ export default function ProductDetail() {
   const navigate = useNavigate();
   const { activeStore, stores } = useStore();
   const { matrixCan } = useMatrixCan();
+  const { profile } = useBusinessProfile();
+  const sharedCatalog = isSharedCatalog(profile);
   const [product, setProduct] = useState<ProductResponse | null>(null);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [stockLevels, setStockLevels] = useState<StockLevelResponse[]>([]);
@@ -226,7 +231,7 @@ export default function ProductDetail() {
   const handleEdit = () => {
     editForm.validateFields().then(async (values) => {
       try {
-        if (!values.storeId) {
+        if (!sharedCatalog && !values.storeId) {
           message.warning(t.products.msgSelectOwnerStore);
           return;
         }
@@ -236,7 +241,7 @@ export default function ProductDetail() {
           categoryId: values.categoryId || null,
           costPrice: values.costPrice ?? 0,
           salePrice: values.salePrice,
-          storeId: values.storeId,
+          storeId: sharedCatalog ? product.storeId : values.storeId,
           imageUrl: imageUrlForUpdate,
           isActive: product.isActive,
         });
@@ -258,13 +263,15 @@ export default function ProductDetail() {
   };
 
   const handleDelete = () => {
-    if (!window.confirm(t.common.delete + " ?")) return;
-    deleteProduct(id)
-      .then(() => {
+    if (!product) return;
+    confirmDelete({
+      name: product.name,
+      onOk: async () => {
+        await deleteProduct(id);
         message.success(t.products.msgDeleted);
         navigate("/products");
-      })
-      .catch((e) => message.error(e instanceof Error ? e.message : t.common.errorGeneric));
+      },
+    });
   };
 
   const handleStockSave = () => {
@@ -339,14 +346,7 @@ export default function ProductDetail() {
               )}
             </div>
           </div>
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-              minWidth: 140,
-            }}
-          >
+          <div className={styles.heroPriceBlock}>
             <div>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 {t.products.salePrice}
@@ -374,7 +374,7 @@ export default function ProductDetail() {
               </div>
             )}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className={styles.heroActions}>
             {matrixCan("STOCK_ADJUST", "products") && (
               <Button
                 icon={<Layers size={18} />}
@@ -458,6 +458,7 @@ export default function ProductDetail() {
               pagination={false}
               size="small"
               className="dataTable"
+              scroll={{ x: "max-content" }}
               columns={[
                 { title: t.products.tableStoreColumn, dataIndex: "storeName" },
                 {
@@ -508,6 +509,7 @@ export default function ProductDetail() {
                 pagination={false}
                 size="small"
                 className="dataTable"
+                scroll={{ x: "max-content" }}
                 columns={[
                   {
                     title: t.common.date,
@@ -558,7 +560,7 @@ export default function ProductDetail() {
           resetImageState();
         }}
         okText={t.products.save}
-        width={440}
+        width="min(440px, calc(100vw - 32px))"
         destroyOnHidden
       >
         <Form form={editForm} layout="vertical" style={{ marginTop: 16 }}>
@@ -620,6 +622,7 @@ export default function ProductDetail() {
           >
             <Input placeholder={t.products.placeholderProductName} />
           </Form.Item>
+          {!sharedCatalog ? (
           <Form.Item
             name="storeId"
             label={t.products.ownerStoreLabel}
@@ -638,6 +641,7 @@ export default function ProductDetail() {
               </Typography.Text>
             </>
           </Form.Item>
+          ) : null}
           <Form.Item name="categoryId" label={t.products.category}>
             <Select
               placeholder={t.products.category}
@@ -671,7 +675,7 @@ export default function ProductDetail() {
         onOk={handleStockSave}
         onCancel={() => setStockOpen(false)}
         okText={t.products.save}
-        width={400}
+        width="min(400px, calc(100vw - 32px))"
       >
         <Form form={stockForm} layout="vertical" style={{ marginTop: 16 }}>
           <Typography.Text type="secondary">{product.name}</Typography.Text>

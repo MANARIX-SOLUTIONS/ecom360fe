@@ -24,6 +24,8 @@ import { t } from "@/i18n";
 import styles from "./Products.module.css";
 import { useStore } from "@/hooks/useStore";
 import { useMatrixCan } from "@/hooks/useMatrixCan";
+import { useBusinessProfile } from "@/contexts/BusinessProfileContext";
+import { isSharedCatalog } from "@/api/business";
 import {
   listProducts,
   createProduct,
@@ -42,6 +44,7 @@ import {
 } from "@/api";
 import type { StockLevelResponse, CategoryResponse } from "@/api";
 import { sanitizeExternalImageUrl } from "@/utils/sanitizeImageUrl";
+import { confirmDelete } from "@/utils/confirmDelete";
 import type { UploadFile } from "antd/es/upload/interface";
 
 const CATEGORY_COLOR_OPTIONS = [
@@ -78,6 +81,8 @@ export default function Products() {
   const navigate = useNavigate();
   const { activeStore } = useStore();
   const { matrixCan } = useMatrixCan();
+  const { profile } = useBusinessProfile();
+  const sharedCatalog = isSharedCatalog(profile);
   const [search, setSearch] = useState("");
   const [filterStock, setFilterStock] = useState<"all" | "low" | "ok">("all");
   const [modalOpen, setModalOpen] = useState(false);
@@ -150,7 +155,7 @@ export default function Products() {
             page,
             size: pageSize,
             search: searchToUse || undefined,
-            storeId: activeStore?.id,
+            storeId: sharedCatalog ? undefined : activeStore?.id,
           }),
           fetchCategories(),
         ]);
@@ -199,7 +204,7 @@ export default function Products() {
         if (!silent && isInitialLoad && !isCancelled?.()) setLoading(false);
       }
     },
-    [debouncedSearch, activeStore?.id, fetchCategories, page, pageSize]
+    [debouncedSearch, activeStore?.id, fetchCategories, page, pageSize, sharedCatalog]
   );
 
   useEffect(() => {
@@ -284,17 +289,17 @@ export default function Products() {
     });
   };
 
-  const onCategoryDelete = async (c: CategoryResponse) => {
-    if (!window.confirm(`Supprimer la catégorie "${c.name}" ?`)) return;
-    try {
-      await deleteCategory(c.id);
-      message.success(t.common.categoryDeleted);
-      const refreshed = await listCategories();
-      setCategories(refreshed);
-      fetchData(true, "");
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : t.common.errorGeneric);
-    }
+  const onCategoryDelete = (c: CategoryResponse) => {
+    confirmDelete({
+      name: c.name,
+      onOk: async () => {
+        await deleteCategory(c.id);
+        message.success(t.common.categoryDeleted);
+        const refreshed = await listCategories();
+        setCategories(refreshed);
+        fetchData(true, "");
+      },
+    });
   };
 
   const openEdit = (p: Product) => {
@@ -343,7 +348,7 @@ export default function Products() {
             costPrice: values.costPrice,
             salePrice: values.salePrice,
             isActive: true,
-            storeId: activeStore.id,
+            storeId: sharedCatalog ? editing.storeId : activeStore.id,
             imageUrl: imageUrlForUpdate,
           });
           productId = editing.id;
@@ -356,9 +361,15 @@ export default function Products() {
             salePrice: values.salePrice,
             isActive: true,
             storeId: activeStore.id,
+            initialStock: values.initialStock ?? 0,
+            minStock: values.minStockAlert ?? 0,
           });
           productId = created.id;
-          if (values.initialStock != null && values.initialStock > 0) {
+          if (
+            !sharedCatalog &&
+            values.initialStock != null &&
+            values.initialStock > 0
+          ) {
             await initStock({
               productId: created.id,
               storeId: activeStore.id,
@@ -627,18 +638,14 @@ export default function Products() {
                           size="small"
                           icon={<Trash2 size={14} />}
                           onClick={() => {
-                            if (window.confirm(t.common.delete + " ?")) {
-                              deleteProduct(r.id)
-                                .then(() => {
-                                  message.success(t.products.msgDeleted);
-                                  fetchData(true, "");
-                                })
-                                .catch((e) =>
-                                  message.error(
-                                    e instanceof Error ? e.message : t.common.errorGeneric
-                                  )
-                                );
-                            }
+                            confirmDelete({
+                              name: r.name,
+                              onOk: async () => {
+                                await deleteProduct(r.id);
+                                message.success(t.products.msgDeleted);
+                                fetchData(true, "");
+                              },
+                            });
                           }}
                           aria-label={t.common.delete}
                         />
@@ -661,7 +668,7 @@ export default function Products() {
           resetImageState();
         }}
         okText={t.products.save}
-        width={440}
+        width="min(440px, calc(100vw - 32px))"
         destroyOnHidden
       >
         <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
