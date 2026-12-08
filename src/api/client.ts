@@ -31,6 +31,17 @@ function clearTokens() {
   localStorage.removeItem("ecom360_refresh_token");
 }
 
+/** Prevents concurrent BUSINESS_SUSPENDED 403s from clearing the session repeatedly. */
+let businessSuspendedHandled = false;
+
+function notifyBusinessSuspended(detail: { code?: string; message?: string } | null) {
+  if (businessSuspendedHandled) return;
+  businessSuspendedHandled = true;
+  clearAuth();
+  window.dispatchEvent(new CustomEvent("ecom360:business-suspended", { detail }));
+  window.dispatchEvent(new Event("ecom360:auth-expired"));
+}
+
 export function clearAuth() {
   clearTokens();
   localStorage.removeItem("ecom360_auth");
@@ -47,6 +58,7 @@ export function setAuth(
   tokens: { accessToken: string; refreshToken: string },
   user?: { fullName: string; email: string; businessId: string; role: string; planSlug?: string }
 ) {
+  businessSuspendedHandled = false;
   setTokens(tokens.accessToken, tokens.refreshToken);
   localStorage.setItem("ecom360_auth", "true");
   if (user) {
@@ -108,9 +120,20 @@ function parseErrorMessage(body: unknown, res: Response): string {
  * With rotating refresh tokens, parallel refreshes would each present the same
  * token, invalidating it and logging the user out spuriously.
  */
-let refreshPromise: Promise<boolean> | null = null;
+type RefreshResult = "ok" | "suspended" | "failed";
 
-function refreshAccessToken(): Promise<boolean> {
+let refreshPromise: Promise<RefreshResult> | null = null;
+
+function isBusinessSuspendedBody(body: unknown): boolean {
+  if (!body || typeof body !== "object") return false;
+  const b = body as { code?: unknown; detail?: unknown; message?: unknown };
+  if (b.code === "BUSINESS_SUSPENDED") return true;
+  const text =
+    typeof b.detail === "string" ? b.detail : typeof b.message === "string" ? b.message : "";
+  return text.includes("entreprise est suspendue");
+}
+
+function refreshAccessToken(): Promise<RefreshResult> {
   if (refreshPromise) return refreshPromise;
   refreshPromise = performTokenRefresh().finally(() => {
     refreshPromise = null;
@@ -118,16 +141,25 @@ function refreshAccessToken(): Promise<boolean> {
   return refreshPromise;
 }
 
-async function performTokenRefresh(): Promise<boolean> {
+async function performTokenRefresh(): Promise<RefreshResult> {
   const refresh = getRefreshToken();
-  if (!refresh) return false;
+  if (!refresh) return "failed";
   try {
     const res = await fetch(`${API_BASE}${API_PREFIX}/auth/refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken: refresh }),
     });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      if (isBusinessSuspendedBody(body)) {
+        notifyBusinessSuspended(
+          body as { code?: string; message?: string; detail?: string } | null
+        );
+        return "suspended";
+      }
+      return "failed";
+    }
     const data = (await res.json()) as {
       accessToken: string;
       refreshToken: string;
@@ -150,9 +182,9 @@ async function performTokenRefresh(): Promise<boolean> {
         : undefined
     );
     if (data.planSlug != null) window.dispatchEvent(new Event("ecom360:plan-updated"));
-    return true;
+    return "ok";
   } catch {
-    return false;
+    return "failed";
   }
 }
 
@@ -191,7 +223,7 @@ async function request<T>(path: string, options: RequestInitWithAuth = {}): Prom
 
   if (res.status === 401 && !skipAuth && token) {
     const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    if (refreshed === "ok") {
       const newToken = getAccessToken();
       if (newToken) headers.Authorization = `Bearer ${newToken}`;
       const retryController = new AbortController();
@@ -201,6 +233,8 @@ async function request<T>(path: string, options: RequestInitWithAuth = {}): Prom
       } finally {
         clearTimeout(retryTimeoutId);
       }
+    } else if (refreshed === "suspended") {
+      throw new ApiError("Cette entreprise est suspendue. Contactez le support.", 403);
     } else {
       clearAuth();
       window.dispatchEvent(new Event("ecom360:auth-expired"));
@@ -219,6 +253,12 @@ async function request<T>(path: string, options: RequestInitWithAuth = {}): Prom
       const b = body as { code?: string; message?: string } | null;
       if (b?.code === "SUBSCRIPTION_REQUIRED") {
         window.dispatchEvent(new CustomEvent("ecom360:subscription-required", { detail: b }));
+      }
+    }
+    if (res.status === 403) {
+      const b = body as { code?: string; message?: string } | null;
+      if (b?.code === "BUSINESS_SUSPENDED") {
+        notifyBusinessSuspended(b);
       }
     }
     const requestId = res.headers.get("X-Request-Id");

@@ -24,6 +24,7 @@ export const t = {
     secureConnection: "Connexion sécurisée et chiffrée",
     trialPrompt: "Tester la plateforme ?",
     trialEndedInfo: "Votre période d'essai est terminée. Veuillez souscrire à un plan.",
+    businessSuspended: "Cette entreprise est suspendue. Contactez le support.",
     sessionExpired: "Session expirée — veuillez vous reconnecter",
     resetPasswordInvalidLinkError: "Lien invalide ou expiré. Demandez un nouveau lien.",
     resetPasswordSuccessToast: "Mot de passe réinitialisé",

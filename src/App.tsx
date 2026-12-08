@@ -95,9 +95,24 @@ function SubscriptionRequiredHandler() {
 
 export default function App() {
   useEffect(() => {
-    const onExpired = () => message.error(t.auth.sessionExpired);
+    let suspendedNotice = false;
+    const onSuspended = () => {
+      suspendedNotice = true;
+      message.error(t.auth.businessSuspended);
+    };
+    const onExpired = () => {
+      if (suspendedNotice) {
+        suspendedNotice = false;
+        return;
+      }
+      message.error(t.auth.sessionExpired);
+    };
+    window.addEventListener("ecom360:business-suspended", onSuspended);
     window.addEventListener("ecom360:auth-expired", onExpired);
-    return () => window.removeEventListener("ecom360:auth-expired", onExpired);
+    return () => {
+      window.removeEventListener("ecom360:business-suspended", onSuspended);
+      window.removeEventListener("ecom360:auth-expired", onExpired);
+    };
   }, []);
 
   return (
