@@ -4,6 +4,7 @@ import {
   Card,
   Tabs,
   Button,
+  Dropdown,
   Typography,
   Space,
   Row,
@@ -47,7 +48,7 @@ import {
 } from "lucide-react";
 import { t } from "@/i18n";
 import styles from "./Reports.module.css";
-import { getDashboard, voidSale } from "@/api";
+import { getActivityReport, getDashboard, voidSale } from "@/api";
 import { formatRangeSummaryFr, isYmdInInclusiveRange, ymdFromIsoLocal } from "@/utils/dateLocal";
 import { buildPeriodChartData } from "@/utils/reportChartData";
 import {
@@ -70,6 +71,7 @@ import {
   getReportPeriodLabel,
   REPORT_PAYMENT_LABELS,
 } from "@/utils/reportExport";
+import type { AnnualReportCopy } from "@/utils/printAnnualReportA4";
 
 type TabKey = ReportsPeriodKey;
 
@@ -93,6 +95,46 @@ const PAYMENT_COLORS: Record<string, string> = {
 };
 
 const LABELS = REPORT_PAYMENT_LABELS;
+
+function annualReportCopy(): AnnualReportCopy {
+  return {
+    docTitleTotal: t.reports.exportDocTitleYearTotal,
+    docTitleMonthly: t.reports.exportDocTitleYearMonthly,
+    periodLabel: t.reports.exportPeriodLabel,
+    generatedLabel: t.reports.exportGeneratedLabel,
+    storeLabel: t.reports.exportStoreLabel,
+    allStoresLabel: t.reports.exportAllStores,
+    yearInProgress: t.reports.exportYearInProgress,
+    retentionNote: t.reports.exportRetentionNote,
+    sectionKpis: t.reports.exportSectionKpis,
+    sectionPayments: t.reports.exportSectionPayments,
+    sectionCategories: t.reports.exportSectionCategories,
+    sectionTopProducts: t.reports.exportSectionTopProducts,
+    sectionMargin: t.reports.exportSectionMargin,
+    sectionStores: t.reports.exportSectionStores,
+    kpiRevenue: t.reports.kpiRevenue,
+    kpiExpenses: t.reports.kpiExpenses,
+    kpiProfit: t.reports.kpiProfit,
+    kpiTransactions: t.reports.kpiTransactions,
+    kpiBasket: t.reports.exportKpiBasket,
+    kpiGrossMargin: t.reports.kpiGrossMargin,
+    trendVsFullYear: t.reports.exportTrendVsPrevYear,
+    trendVsSameElapsed: t.reports.exportTrendVsSameElapsed,
+    colMethod: t.reports.cashSummaryColMethod,
+    colAmount: t.reports.cashSummaryColAmount,
+    colPct: t.reports.cashSummaryColPct,
+    colCategory: t.reports.exportColCategory,
+    colProduct: t.reports.columnProduct,
+    colQuantity: t.reports.exportColQuantity,
+    colRevenue: t.reports.exportColRevenue,
+    colMargin: t.reports.columnEstimatedMargin,
+    colStore: t.reports.exportColStore,
+    colMonth: t.reports.exportColMonth,
+    yearTotal: t.reports.exportYearTotal,
+    footerDisclaimer: t.reports.exportFooterDisclaimer,
+    thankYou: t.reports.exportThankYou,
+  };
+}
 
 function formatFCFA(n: number) {
   return n.toLocaleString("fr-FR") + " F";
@@ -440,6 +482,36 @@ export default function Reports() {
     }
   }, [buildExportSnapshot]);
 
+  const handleExportAnnualPdf = useCallback(
+    async (variant: "total" | "monthly") => {
+      setExportPdfLoading(true);
+      try {
+        const report = await getActivityReport({
+          granularity: "year",
+          year: selectedYear.year(),
+          storeId: selectedStoreId ?? undefined,
+        });
+        const { printAnnualReportA4 } = await import("@/utils/printAnnualReportA4");
+        printAnnualReportA4(report, variant, annualReportCopy(), {
+          name: profile?.name ?? t.reports.exportProductBrand,
+          address: profile?.address,
+          phone: profile?.phone,
+          logoUrl: profile?.logoUrl ?? undefined,
+        });
+        message.success(t.reports.exportPdfReady);
+      } catch (e) {
+        if (e instanceof Error && e.message === "PRINT_WINDOW_BLOCKED") {
+          message.error(t.reports.exportPrintBlocked);
+        } else {
+          message.error(e instanceof Error ? e.message : t.reports.msgLoadError);
+        }
+      } finally {
+        setExportPdfLoading(false);
+      }
+    },
+    [profile, selectedStoreId, selectedYear]
+  );
+
   const handleExportExcel = useCallback(async () => {
     const snapshot = buildExportSnapshot();
     if (!snapshot) {
@@ -510,7 +582,29 @@ export default function Reports() {
             >
               {t.reports.helpIndicatorsLink}
             </Button>
-            {canExportPdf && (
+            {canExportPdf && activeTab === "year" ? (
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  items: [
+                    {
+                      key: "total",
+                      label: t.reports.exportPdfTotal,
+                      onClick: () => void handleExportAnnualPdf("total"),
+                    },
+                    {
+                      key: "monthly",
+                      label: t.reports.exportPdfMonthly,
+                      onClick: () => void handleExportAnnualPdf("monthly"),
+                    },
+                  ],
+                }}
+              >
+                <Button icon={<FileDown size={16} />} loading={exportPdfLoading}>
+                  {t.reports.exportPdf}
+                </Button>
+              </Dropdown>
+            ) : canExportPdf ? (
               <Button
                 icon={<FileDown size={16} />}
                 loading={exportPdfLoading}
@@ -518,7 +612,7 @@ export default function Reports() {
               >
                 {t.reports.exportPdf}
               </Button>
-            )}
+            ) : null}
             {canExportExcel && (
               <Button
                 icon={<FileDown size={16} />}

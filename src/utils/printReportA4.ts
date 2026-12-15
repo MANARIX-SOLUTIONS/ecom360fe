@@ -60,7 +60,7 @@ function resolveImageUrlForPrint(url: string): string {
   }
 }
 
-const REPORT_PRINT_STYLES = `
+export const REPORT_PRINT_STYLES = `
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
     font-family: "Inter", "Segoe UI", system-ui, sans-serif;
