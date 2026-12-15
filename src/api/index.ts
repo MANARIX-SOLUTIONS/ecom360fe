@@ -11,6 +11,7 @@ export {
 export type { AuthResponse, LoginRequest, DemoRequestPayload, DemoRequestAck } from "./auth";
 export * from "./stores";
 export * from "./dashboard";
+export * from "./periodicReport";
 export * from "./products";
 export * from "./categories";
 export * from "./stock";
